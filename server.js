@@ -98,4 +98,5 @@ const server = http.createServer(async(req,res)=>{
  const content=readFileSync(resolve(root,'public',file));res.writeHead(200,{'Content-Type':({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.txt':'text/plain; charset=utf-8','.jpg':'image/jpeg'})[extname(file)]});res.end(req.method==='HEAD'?undefined:content);
  }catch(e){console.error('Request failed:',e.code||'INVALID_REQUEST');json(res,400,{error:'درخواست انجام نشد. دوباره تلاش کنید.'});}
 });
-server.listen(port,listenHost,()=>console.log(`Shafagh: http://${listenHost}:${port}`));
+server.on('error', error => { console.error(error); process.exit(1); });
+server.listen(port,listenHost,()=>{ const bound=server.address().port; console.log(`Shafagh: http://${listenHost}:${bound}`); if (process.send) process.send({ port: bound }); });

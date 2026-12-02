@@ -5,15 +5,33 @@ import { fileURLToPath } from 'node:url';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const listenPort = Number(process.env.PORT || 3000);
-const innerPort = listenPort < 64000 ? listenPort + 101 : listenPort - 101;
+let innerPort = 0;
 const child = spawn(process.execPath, ['--experimental-sqlite', resolve(root, 'server.js')], {
-  env: { ...process.env, PORT: String(innerPort), LISTEN_HOST: '127.0.0.1' },
-  stdio: ['ignore', 'inherit', 'inherit']
+  env: { ...process.env, PORT: '0', LISTEN_HOST: '127.0.0.1' },
+  stdio: ['ignore', 'inherit', 'inherit', 'ipc']
 });
+function stop(code = 0) {
+  if (!child.killed) child.kill();
+  process.exit(code);
+}
 child.on('exit', code => {
   console.error('Shafagh inner process exited', code);
   process.exit(code ?? 1);
 });
+process.on('SIGTERM', () => stop(0));
+process.on('SIGINT', () => stop(0));
+child.on('message', message => {
+  if (!innerPort && message?.port) {
+    innerPort = message.port;
+    ready();
+  }
+});
+setTimeout(() => {
+  if (!innerPort) {
+    console.error('Inner server did not report a port.');
+    stop(1);
+  }
+}, 8000);
 
 function proxy(req, res) {
   const upstream = http.request({
@@ -48,5 +66,3 @@ function ready(tries = 0) {
     setTimeout(() => ready(tries + 1), 100);
   });
 }
-
-ready();
