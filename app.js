@@ -7,7 +7,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const listenPort = Number(process.env.PORT || 3000);
 let innerPort = 0;
 const child = spawn(process.execPath, ['--experimental-sqlite', resolve(root, 'server.js')], {
-  env: { ...process.env, PORT: '0', LISTEN_HOST: '127.0.0.1' },
+  env: { ...process.env, PUBLIC_PORT: String(listenPort), PORT: '0', LISTEN_HOST: '127.0.0.1' },
   stdio: ['ignore', 'inherit', 'inherit', 'ipc']
 });
 function stop(code = 0) {
@@ -54,7 +54,8 @@ function proxy(req, res) {
 function ready(tries = 0) {
   const probe = http.get({ hostname: '127.0.0.1', port: innerPort, path: '/api/products' }, () => {
     probe.destroy();
-    http.createServer(proxy).listen(listenPort, '0.0.0.0', () => {
+    const host = process.env.LISTEN_HOST || (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');
+    http.createServer(proxy).listen(listenPort, host, () => {
       console.log(`Shafagh proxy ${listenPort} -> ${innerPort}`);
     });
   });

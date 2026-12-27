@@ -48,7 +48,7 @@ function isAllowedHost(header){
  if(!host) return false;
  const configured=allowedHosts();
  if(configured) return configured.has(host);
- const port=process.env.PORT||3000;
+ const port=process.env.PUBLIC_PORT||process.env.PORT||3000;
  if([`localhost:${port}`,`127.0.0.1:${port}`,'localhost','127.0.0.1'].includes(host)) return true;
  return process.env.NODE_ENV==='production';
 }
