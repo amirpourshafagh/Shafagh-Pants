@@ -5,6 +5,7 @@ import { resolve, extname, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { installAdmin } from './lib/admin.js';
+import { installCustomer } from './lib/customer.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const dbPath = process.env.DB_PATH || resolve(root, 'data/store.db');
@@ -53,6 +54,7 @@ function isAllowedHost(header){
  return process.env.NODE_ENV==='production';
 }
 const adminHandler = installAdmin(db, { json, body });
+const customer = installCustomer(db, { json, body });
 if(process.env.NODE_ENV==='production' && !process.env.APP_ORIGIN){
  console.warn('Set APP_ORIGIN to your public site URL, for example http://shafaghwear.ir');
 }
@@ -70,10 +72,13 @@ const server = http.createServer(async(req,res)=>{
  if(url.pathname.startsWith('/admin'))res.setHeader('Cache-Control','no-store');
  if(url.pathname==='/favicon.ico'){res.writeHead(204);res.end();return;}
  if(await adminHandler(req,res,url))return;
+ if(await customer.handler(req,res,url))return;
  if(url.pathname==='/api/products' && req.method==='GET'){const hidden=new Set(['dresses','outerwear']);const products=db.prepare('SELECT * FROM products WHERE active=1 AND deleted_at IS NULL').all().filter(p=>!hidden.has(p.category)).map(p=>({...p,variants:db.prepare('SELECT size,color,stock FROM variants WHERE product_id=?').all(p.id)}));return json(res,200,products);}
  if(url.pathname==='/api/orders' && req.method==='POST'){
- const origin=req.headers.origin;if(origin && new URL(origin).host!==req.headers.host)return json(res,403,{error:'درخواست مجاز نیست.'});
- const data=await body(req);const name=String(data.name||'').trim(),phone=normalizeDigits(data.phone),address=String(data.address||'').trim(),postal=normalizeDigits(data.postal);
+ const origin=req.headers.origin;if(!origin || new URL(origin).host!==req.headers.host)return json(res,403,{error:'درخواست مجاز نیست.'});
+ const customerSession=customer.session(req);if(!customerSession)return json(res,401,{error:'ابتدا شماره موبایل خود را تأیید کنید.'});
+ if(!db.prepare('SELECT 1 FROM customer_profiles WHERE phone=?').get(customerSession.phone))return json(res,403,{error:'ابتدا اطلاعات خود را تکمیل کنید.'});
+ const data=await body(req);const name=String(data.name||'').trim(),phone=customerSession.phone,address=String(data.address||'').trim(),postal=normalizeDigits(data.postal);
  if(name.length<3||name.length>100||!/^09\d{9}$/.test(phone)||address.length<10||address.length>1000||!/^\d{10}$/.test(postal))return json(res,400,{error:'نام، موبایل، آدرس کامل و کد پستی ۱۰ رقمی را درست وارد کنید.'});
  if(!Array.isArray(data.items)||data.items.length===0||data.items.length>30)return json(res,400,{error:'سبد خرید معتبر نیست.'});
  const id='SH-'+randomBytes(6).toString('hex').toUpperCase();
