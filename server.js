@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, mkdirSync, existsSync } from 'node:fs';
 import { resolve, extname, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
@@ -34,7 +34,7 @@ if (!db.prepare('SELECT id FROM products LIMIT 1').get()) {
 }
 const json = (res,code,data)=>{res.writeHead(code,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data));};
 const normalizeDigits = s => String(s||'').replace(/[۰-۹]/g,c=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[٠-٩]/g,c=>'٠١٢٣٤٥٦٧٨٩'.indexOf(c));
-async function body(req){let text='';for await(const chunk of req){text+=chunk;if(Buffer.byteLength(text)>32768)throw Error('اطلاعات ارسالی بیش از حد مجاز است.');}try{return JSON.parse(text);}catch{throw Error('اطلاعات ارسالی معتبر نیست.');}}
+async function body(req){let text='';const max=req.url.split('?')[0]==='/api/admin/uploads'?7*1024*1024:32768;for await(const chunk of req){text+=chunk;if(Buffer.byteLength(text)>max)throw Error('اطلاعات ارسالی بیش از حد مجاز است.');}try{return JSON.parse(text);}catch{throw Error('اطلاعات ارسالی معتبر نیست.');}}
 function normalizeHost(value){return String(value||'').split(',')[0].trim().toLowerCase().replace(/:(80|443)$/,'');}
 function allowedHosts(){
  if(!process.env.APP_ORIGIN) return null;
@@ -53,7 +53,8 @@ function isAllowedHost(header){
  if([`localhost:${port}`,`127.0.0.1:${port}`,'localhost','127.0.0.1'].includes(host)) return true;
  return process.env.NODE_ENV==='production';
 }
-const adminHandler = installAdmin(db, { json, body });
+const uploadsDir=resolve(dirname(dbPath),'uploads');
+const adminHandler = installAdmin(db, { json, body, uploadsDir });
 const customer = installCustomer(db, { json, body });
 if(process.env.NODE_ENV==='production' && !process.env.APP_ORIGIN){
  console.warn('Set APP_ORIGIN to your public site URL, for example http://shafaghwear.ir');
@@ -73,7 +74,7 @@ const server = http.createServer(async(req,res)=>{
  if(url.pathname==='/favicon.ico'){res.writeHead(204);res.end();return;}
  if(await adminHandler(req,res,url))return;
  if(await customer.handler(req,res,url))return;
- if(url.pathname==='/api/products' && req.method==='GET'){const hidden=new Set(['dresses','outerwear']);const products=db.prepare('SELECT * FROM products WHERE active=1 AND deleted_at IS NULL').all().filter(p=>!hidden.has(p.category)).map(p=>({...p,variants:db.prepare('SELECT size,color,stock FROM variants WHERE product_id=?').all(p.id)}));return json(res,200,products);}
+ if(url.pathname==='/api/products' && req.method==='GET'){const hidden=new Set(['dresses','outerwear']);const products=db.prepare('SELECT * FROM products WHERE active=1 AND deleted_at IS NULL').all().filter(p=>!hidden.has(p.category)).map(p=>({...p,images:db.prepare('SELECT url FROM product_images WHERE product_id=? ORDER BY position').all(p.id).map(row=>row.url),variants:db.prepare('SELECT size,color,stock FROM variants WHERE product_id=?').all(p.id)}));return json(res,200,products);}
  if(url.pathname==='/api/orders' && req.method==='POST'){
  const origin=req.headers.origin;if(!origin || new URL(origin).host!==req.headers.host)return json(res,403,{error:'درخواست مجاز نیست.'});
  const customerSession=customer.session(req);if(!customerSession)return json(res,401,{error:'ابتدا شماره موبایل خود را تأیید کنید.'});
@@ -99,6 +100,7 @@ const server = http.createServer(async(req,res)=>{
  }
  if(url.pathname.startsWith('/api/'))return json(res,404,{error:'مسیر پیدا نشد.'});
  if(!['GET','HEAD'].includes(req.method))return json(res,405,{error:'متد مجاز نیست.'});
+ const uploaded=url.pathname.match(/^\/uploads\/([a-f0-9]{32}\.(?:jpg|png|webp))$/);if(uploaded){const file=resolve(uploadsDir,uploaded[1]);if(!existsSync(file))return json(res,404,{error:'تصویر پیدا نشد.'});const content=readFileSync(file);res.writeHead(200,{'Content-Type':({'.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp'})[extname(file)],'Cache-Control':'public, max-age=31536000, immutable'});res.end(req.method==='HEAD'?undefined:content);return;}
  const paths={'/':'index.html','/index.html':'index.html','/admin':'admin.html','/admin.html':'admin.html','/styles.css':'styles.css','/app.js':'app.js','/admin.js':'admin.js','/admin.css':'admin.css','/7477218.txt':'7477218.txt','/hero.jpg':'hero.jpg'};const file=paths[url.pathname];if(!file)return json(res,404,{error:'صفحه پیدا نشد.'});
  const content=readFileSync(resolve(root,'public',file));res.writeHead(200,{'Content-Type':({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.txt':'text/plain; charset=utf-8','.jpg':'image/jpeg'})[extname(file)]});res.end(req.method==='HEAD'?undefined:content);
  }catch(e){console.error('Request failed:',e.code||'INVALID_REQUEST');json(res,400,{error:'درخواست انجام نشد. دوباره تلاش کنید.'});}

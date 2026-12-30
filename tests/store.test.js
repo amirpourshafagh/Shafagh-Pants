@@ -23,6 +23,15 @@ test('invalid variants, empty cart and cross-origin submissions rejected',async(
 
 const adminRequest=(path,method='GET',data,headers={})=>fetch(url+'/api/admin/'+path,{method,headers:{Cookie:cookie,Origin:url,'Content-Type':'application/json','X-CSRF-Token':csrf,...headers},...(data===undefined?{}:{body:JSON.stringify(data)})});
 const productData={name:'Test product',category:'test-category',price:100000,old_price:null,image:'https://images.unsplash.com/photo-1475180098004-ca77a66827be',description:'Test',tag:'',active:true,variants:[{size:'M',color:'Black',stock:3}]};
+test('authenticated image upload and multiple product images',async()=>{
+ const image='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+ assert.equal((await fetch(url+'/api/admin/uploads',{method:'POST',headers:{Origin:url,'Content-Type':'application/json'},body:JSON.stringify({image})})).status,401);
+ assert.equal((await adminRequest('uploads','POST',{image:Buffer.from('not an image').toString('base64')})).status,400);
+ const uploaded=await adminRequest('uploads','POST',{image});assert.equal(uploaded.status,201);const {url:imageUrl}=await uploaded.json();
+ const served=await fetch(url+imageUrl);assert.equal(served.status,200);assert.equal(served.headers.get('content-type'),'image/png');
+ const created=await adminRequest('products','POST',{...productData,category:'pants',images:[imageUrl,productData.image]});assert.equal(created.status,201);const {id}=await created.json();
+ const product=(await(await fetch(url+'/api/products')).json()).find(item=>item.id===id);assert.deepEqual(product.images,[imageUrl,productData.image]);
+});
 test('authentication, CSRF and origin protection',async()=>{
  assert.equal((await fetch(url+'/api/admin/products')).status,401);
  assert.equal((await adminRequest('categories','POST',{slug:'blocked',name:'Blocked'},{'X-CSRF-Token':'wrong'})).status,403);
